@@ -19,7 +19,6 @@ jobs:
     permissions:
       security-events: write
       contents: write
-      issues: write
     timeout-minutes: 30
     steps:
       - name: Checkout code
@@ -45,69 +44,22 @@ jobs:
       # ============================================================================
       # SECURITY SCANNING
       # ============================================================================
-      - name: ZAP Full Scan
-        id: zap
-        uses: zaproxy/action-full-scan@3c58388149901b9a03b7718852c5ba889646c27c # v0.13.0
+      - name: ZAP Scan
+        id: scan_url
         continue-on-error: true
+        uses: bcgov/actions/scan-url@92b2d30258fc67af14cdaa1b6ffddbf6dce86118 # v0.17.0
         with:
-          target: '${{ steps.config.outputs.scan_target }}'
-          allow_issue_writing: true
-          artifact_name: 'zap-report'
-          # -l WARN: Only report WARN and FAIL level alerts (Medium/High risk) for GitHub issues
-          # -a: Include all alerts in reports (for artifact analysis)
-          # -J: Generate JSON report (automatically added by action, but explicit for clarity)
-          # -r zap-report.html: Generate HTML report
-          # -f html: HTML format
-          # -I: Include informational alerts
-          cmd_options: '-l WARN -a -J -r zap-report.html -f html -I'
-          rules_file_name: '${{ steps.config.outputs.zap_rules_file }}'
-          issue_title: 'ZAP Penetration Test'
-          
-      - name: Extract ZAP JSON Report
+          url: ${{ steps.config.outputs.scan_target }}
+
+      - name: Stage ZAP JSON Report
         continue-on-error: true
         run: |
-          # ZAP action may write report_json.json, zap-report.json, or zap_json_report.json
           if [ -f report_json.json ]; then
             cp report_json.json zap-report.json
             echo "ZAP JSON report found (report_json.json)"
-          elif [ -f zap-report.json ]; then
-            echo "ZAP JSON report found (zap-report.json)"
-          elif [ -f zap_json_report.json ]; then
-            cp zap_json_report.json zap-report.json
-            echo "ZAP JSON report found (zap_json_report.json)"
           else
             echo "{}" > zap-report.json
             echo "Note: ZAP JSON report not found, using empty report"
-          fi
-          # zaproxy-to-ghas reads ./report_json.json only; ensure it exists
-          cp zap-report.json report_json.json
-
-      - name: Convert ZAP Results to SARIF
-        id: zap_sarif
-        continue-on-error: true
-        uses: SvanBoxel/zaproxy-to-ghas@75108d871da28d75dc07ef093cc74fc2b3f174e6
-
-      - name: Upload ZAP SARIF to Security Tab
-        continue-on-error: true
-        # Only upload if SARIF file was successfully created
-        if: steps.zap_sarif.outcome == 'success'
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: zap-report.sarif
-
-      - name: Parse ZAP Accepted Alerts
-        id: zap_accepted
-        continue-on-error: true
-        run: |
-          # Extract ignored alert IDs from rules.tsv (format: ALERT_ID\tIGNORE\t# comment)
-          ZAP_RULES_FILE="${{ steps.config.outputs.zap_rules_file }}"
-          if [ -f "$ZAP_RULES_FILE" ]; then
-            IGNORED_IDS=$(grep -E '^[0-9]+[[:space:]]+IGNORE' "$ZAP_RULES_FILE" | cut -f1 | tr '\n' ',' | sed 's/,$//' || echo "")
-            echo "ignored_ids=$IGNORED_IDS" >> "$GITHUB_OUTPUT"
-            echo "Found ignored alert IDs: $IGNORED_IDS"
-          else
-            echo "ignored_ids=" >> "$GITHUB_OUTPUT"
-            echo "No rules.tsv found, all alerts will be counted"
           fi
 
       - name: Nuclei Scan
@@ -175,7 +127,7 @@ jobs:
           path: |
             docs/reports/latest.md
             docs/reports/latest.html
-            zap-report.html
+            report_html.html
             nuclei-results.json
             nuclei-results.jsonl
             nuclei-results.txt
